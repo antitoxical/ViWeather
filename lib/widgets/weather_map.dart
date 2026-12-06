@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -6,26 +7,33 @@ import 'package:viweather1/services/location_service.dart';
 class WeatherMap extends StatefulWidget {
   final double latitude;
   final double longitude;
-  final Function(double lat, double lon, LocationInfo locationInfo) onLocationSelected;
+  final Future<void> Function(double lat, double lon, LocationInfo locationInfo)
+      onLocationSelected;
+  final LocationService? locationService;
 
   const WeatherMap({
-    Key ? key,
+    Key? key,
     required this.latitude,
     required this.longitude,
     required this.onLocationSelected,
-  }): super(key: key);
+    this.locationService,
+  }) : super(key: key);
 
   @override
-  State < WeatherMap > createState() => _WeatherMapState();
+  State<WeatherMap> createState() => _WeatherMapState();
 }
 
-class _WeatherMapState extends State < WeatherMap > {
+class _WeatherMapState extends State<WeatherMap> {
   late final MapController _mapController;
-  final LocationService _locationService = LocationService();
-  LatLng ? _selectedLocation;
-  LocationInfo ? _currentLocationInfo;
+  late final LocationService _locationService =
+      widget.locationService ?? LocationService();
+  LatLng? _selectedLocation;
+  LocationInfo? _currentLocationInfo;
   bool _isLoading = false;
   double _currentZoom = 10.0;
+  int _locationRequestId = 0;
+  int _tapRequestId = 0;
+  bool _mapReady = false;
 
   @override
   void initState() {
@@ -35,34 +43,32 @@ class _WeatherMapState extends State < WeatherMap > {
     _updateLocationInfo();
   }
 
-  Future < void > _updateLocationInfo() async {
-    if (_selectedLocation != null) {
-      final locationInfo = await _locationService.getCityFromCoordinates(
-        _selectedLocation!.latitude,
-        _selectedLocation!.longitude,
-      );
-      setState(() {
-        _currentLocationInfo = locationInfo;
-      });
-    }
+  Future<void> _updateLocationInfo() async {
+    final point = _selectedLocation;
+    if (point == null) return;
+    final requestId = ++_locationRequestId;
+    final info = await _locationService.getCityFromCoordinates(
+        point.latitude, point.longitude);
+    if (!mounted || requestId != _locationRequestId) return;
+    setState(() => _currentLocationInfo = info);
   }
 
   @override
   void didUpdateWidget(WeatherMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.latitude != widget.latitude || oldWidget.longitude != widget.longitude) {
+    if (oldWidget.latitude != widget.latitude ||
+        oldWidget.longitude != widget.longitude) {
       _selectedLocation = LatLng(widget.latitude, widget.longitude);
-      _mapController.move(
-        _selectedLocation!,
-        _currentZoom,
-      );
+      _currentLocationInfo = null;
+      if (_mapReady) _mapController.move(_selectedLocation!, _currentZoom);
       _updateLocationInfo();
     }
   }
 
   void _handleZoomIn() {
     final newZoom = _currentZoom + 1;
-    if (newZoom <= 18) { // Максимальный зум для OpenStreetMap
+    if (newZoom <= 18) {
+      // Максимальный зум для OpenStreetMap
       setState(() {
         _currentZoom = newZoom;
       });
@@ -72,7 +78,8 @@ class _WeatherMapState extends State < WeatherMap > {
 
   void _handleZoomOut() {
     final newZoom = _currentZoom - 1;
-    if (newZoom >= 3) { // Минимальный зум для комфортного просмотра
+    if (newZoom >= 3) {
+      // Минимальный зум для комфортного просмотра
       setState(() {
         _currentZoom = newZoom;
       });
@@ -80,29 +87,31 @@ class _WeatherMapState extends State < WeatherMap > {
     }
   }
 
-  Future < void > _handleTap(LatLng location) async {
+  Future<void> _handleTap(LatLng location) async {
+    final requestId = ++_tapRequestId;
     setState(() {
       _isLoading = true;
       _selectedLocation = location;
+      _currentLocationInfo = null;
     });
-
+    // Reverse geocoding is only a label; weather uses the exact selected point.
+    unawaited(_updateLocationInfo());
     try {
-      final locationInfo = await _locationService.getCityFromCoordinates(
-        location.latitude,
-        location.longitude,
-      );
-      setState(() {
-        _currentLocationInfo = locationInfo;
-      });
-      widget.onLocationSelected(location.latitude, location.longitude, locationInfo);
-    } catch (e) {
+      await widget.onLocationSelected(
+          location.latitude,
+          location.longitude,
+          LocationInfo(
+              cityName: '', countryCode: '', countryName: '', fullAddress: ''));
+    } catch (_) {
+      if (!mounted || requestId != _tapRequestId) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error selecting location: $e')),
+        const SnackBar(
+            content: Text('Could not load weather for this location.')),
       );
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted && requestId == _tapRequestId) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -133,15 +142,18 @@ class _WeatherMapState extends State < WeatherMap > {
             child: FlutterMap(
               mapController: _mapController,
               options: MapOptions(
-                center: _selectedLocation,
-                zoom: _currentZoom,
+                initialCenter: _selectedLocation!,
+                initialZoom: _currentZoom,
                 onTap: (_, location) => _handleTap(location),
                 onMapReady: () {
+                  _mapReady = true;
                   _mapController.move(_selectedLocation!, _currentZoom);
                 },
-                interactiveFlags: InteractiveFlag.all,
-                enableScrollWheel: true,
-                enableMultiFingerGestureRace: true,
+                interactionOptions:
+                    const InteractionOptions(flags: InteractiveFlag.all),
+                onPositionChanged: (position, _) {
+                  _currentZoom = position.zoom ?? _currentZoom;
+                },
               ),
               children: [
                 TileLayer(
@@ -228,8 +240,6 @@ class _WeatherMapState extends State < WeatherMap > {
                 child: Column(
                   children: [
                     IconButton(
-
-
                       icon: const Icon(Icons.add, size: 20),
                       onPressed: _handleZoomIn,
                       padding: const EdgeInsets.all(8),

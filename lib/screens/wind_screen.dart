@@ -8,11 +8,10 @@ class WindDetailScreen extends StatelessWidget {
   final double currentWindGusts;
   final String currentWindDirection;
   final double maxDailyWind;
-  final double yesterdayMaxWind;
+  final double? yesterdayMaxWind;
   final bool isDay;
   final List<HourlyForecast>? hourlyData;
   final String timezone;
-
 
   const WindDetailScreen({
     super.key,
@@ -20,11 +19,10 @@ class WindDetailScreen extends StatelessWidget {
     required this.currentWindGusts,
     required this.currentWindDirection,
     required this.maxDailyWind,
-    required this.yesterdayMaxWind,
+    this.yesterdayMaxWind,
     required this.isDay,
     required this.timezone,
     this.hourlyData,
-
   });
 
   String _getWindDescription(double speed) {
@@ -59,10 +57,17 @@ class WindDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final windDescription = _getWindDescription(currentWindSpeed);
     final effects = _getWindEffects(windDescription);
-    final isHigher = maxDailyWind > yesterdayMaxWind;
+    final comparison = yesterdayMaxWind == null
+        ? null
+        : maxDailyWind == yesterdayMaxWind
+            ? 'the same as'
+            : maxDailyWind > yesterdayMaxWind!
+                ? 'higher than'
+                : 'lower than';
 
     return Scaffold(
-      backgroundColor: isDay ? AppColors.clearDayStart : AppColors.clearNightEnd,
+      backgroundColor:
+          isDay ? AppColors.clearDayStart : AppColors.clearNightEnd,
       appBar: AppBar(
         title: const Text('Wind',
             style: TextStyle(
@@ -84,21 +89,26 @@ class WindDetailScreen extends StatelessWidget {
             _buildMainCard(windDescription),
             if (hourlyData != null && hourlyData!.isNotEmpty)
               WindChart(
-                Winds: hourlyData!.map((h) => h.windSpeed?.toDouble() ?? 0.0).toList(),
+                hourlyData: hourlyData!,
                 timezone: timezone,
                 isDay: isDay,
               ),
-
             const SizedBox(height: 16),
-            _buildInfoCard('Wind Direction', currentWindDirection, '', Icons.explore),
+            _buildInfoCard(
+                'Wind Direction', currentWindDirection, '', Icons.explore),
             const SizedBox(height: 16),
-            _buildInfoCard('Wind Gusts', '${currentWindGusts.toStringAsFixed(1)} km/h', '', Icons.air),
+            _buildInfoCard('Wind Gusts',
+                '${currentWindGusts.toStringAsFixed(1)} km/h', '', Icons.air),
             const SizedBox(height: 16),
-            _buildInfoCard('Daily Comparison', 
-              'Today\'s peak wind is ${isHigher ? 'higher' : 'lower'} than yesterday\'s maximum of ${yesterdayMaxWind.toStringAsFixed(1)} km/h',
-              '', Icons.compare_arrows),
+            if (comparison != null)
+              _buildInfoCard(
+                  'Daily Comparison',
+                  'Today\'s peak wind is ${comparison} yesterday\'s maximum of ${yesterdayMaxWind!.toStringAsFixed(1)} km/h',
+                  '',
+                  Icons.compare_arrows),
             const SizedBox(height: 16),
-            _buildInfoCard('Activity Impact', effects, '', Icons.directions_walk),
+            _buildInfoCard(
+                'Activity Impact', effects, '', Icons.directions_walk),
           ],
         ),
       ),
@@ -108,7 +118,9 @@ class WindDetailScreen extends StatelessWidget {
   Widget _buildMainCard(String description) {
     return Container(
       decoration: BoxDecoration(
-        color: isDay ? Colors.white.withOpacity(0.1) : Colors.black.withOpacity(0.2),
+        color: isDay
+            ? Colors.white.withOpacity(0.1)
+            : Colors.black.withOpacity(0.2),
         borderRadius: BorderRadius.circular(16),
       ),
       padding: const EdgeInsets.all(24),
@@ -145,10 +157,13 @@ class WindDetailScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildInfoCard(String title, String value, String description, IconData icon) {
+  Widget _buildInfoCard(
+      String title, String value, String description, IconData icon) {
     return Container(
       decoration: BoxDecoration(
-        color: isDay ? Colors.white.withOpacity(0.1) : Colors.black.withOpacity(0.2),
+        color: isDay
+            ? Colors.white.withOpacity(0.1)
+            : Colors.black.withOpacity(0.2),
         borderRadius: BorderRadius.circular(16),
       ),
       padding: const EdgeInsets.all(24),

@@ -5,8 +5,8 @@ import 'package:intl/intl.dart';
 import 'package:viweather1/screens/sunrise_screen.dart';
 
 class SunriseSunsetCard extends StatelessWidget {
-  final DateTime sunrise;
-  final DateTime sunset;
+  final DateTime? sunrise;
+  final DateTime? sunset;
   final String condition;
   final bool isDay;
   final VoidCallback? onTap;
@@ -58,11 +58,15 @@ class SunriseSunsetCard extends StatelessWidget {
 
   Widget _buildSunTimes() {
     final timeFormat = DateFormat('HH:mm');
-    final sunriseTime = timeFormat.format(sunrise);
-    final sunsetTime = timeFormat.format(sunset);
+    final sunriseTime =
+        sunrise == null ? 'Unavailable' : timeFormat.format(sunrise!);
+    final sunsetTime =
+        sunset == null ? 'Unavailable' : timeFormat.format(sunset!);
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      spacing: 16,
+      runSpacing: 16,
       children: [
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -1,193 +1,29 @@
 import 'package:flutter/material.dart';
-import 'package:fl_chart/fl_chart.dart';
-import 'package:intl/intl.dart';
-import 'package:timezone/timezone.dart' as tz;
-import 'package:viweather1/theme/app_colors.dart';
-import 'package:timezone/data/latest.dart' as tz;
-import 'package:viweather1/widgets/weather_card_base.dart';
+import '../models/weather_model.dart';
+import 'forecast_chart.dart';
 
 class TemperatureChart extends StatelessWidget {
-  final List<double> temperatures;
+  const TemperatureChart(
+      {super.key,
+      required this.hourlyData,
+      required this.timezone,
+      required this.isDay,
+      required this.condition,
+      this.now});
+
+  final List<HourlyForecast> hourlyData;
   final String timezone;
   final bool isDay;
   final String condition;
-
-  const TemperatureChart({
-    Key? key,
-    required this.temperatures,
-    required this.timezone,
-    required this.isDay,
-    required this.condition,
-  }) : super(key: key);
+  final DateTime? now;
 
   @override
-  Widget build(BuildContext context) {
-    // Проверяем, что у нас есть все 24 значения температуры
-    if (temperatures.length != 24) {
-      print('Warning: Expected 24 temperature values, got ${temperatures.length}');
-      return const Center(child: Text('Insufficient data to build the chart'));
-    }
-
-    // Инициализация timezone данных
-    tz.initializeTimeZones();
-
-    // Получаем текущее время в часовом поясе города
-    final now = tz.TZDateTime.now(tz.getLocation(timezone));
-
-    // Создаем список временных меток для следующих 6 часов
-    final List<String> timeLabels = List.generate(6, (index) {
-      final hour = (now.hour + index) % 24;
-      final formattedHour = hour.toString().padLeft(2, '0');
-      return '$formattedHour:00';
-    });
-
-    // Берем температуры начиная с текущего часа для следующих 6 часов
-    final displayTemperatures = List<double>.generate(6, (index) {
-      final hourIndex = (now.hour + index) % 24;
-      return temperatures[hourIndex];
-    });
-
-    return Container(
-      height: 300,
-      padding: const EdgeInsets.all(16),
-      child: WeatherCardBase(
-        condition: condition,
+  Widget build(BuildContext context) => ForecastChart(
+        hourlyData: hourlyData,
+        timezone: timezone,
         isDay: isDay,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Temperature by Hour',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: LineChart(
-              LineChartData(
-                gridData: FlGridData(
-                  show: true,
-                  drawVerticalLine: true,
-                  horizontalInterval: 5,
-                  verticalInterval: 1,
-                  getDrawingHorizontalLine: (value) {
-                    return FlLine(
-                      color: Colors.grey.withOpacity(0.2),
-                      strokeWidth: 1,
-                    );
-                  },
-                  getDrawingVerticalLine: (value) {
-                    return FlLine(
-                      color: Colors.grey.withOpacity(0.2),
-                      strokeWidth: 1,
-                    );
-                  },
-                ),
-                titlesData: FlTitlesData(
-                  show: true,
-                  rightTitles: AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  topTitles: AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 30,
-                      interval: 1,
-                      getTitlesWidget: (value, meta) {
-                        if (value.toInt() >= 0 && value.toInt() < timeLabels.length) {
-                          return Padding(
-                            padding: const EdgeInsets.only(top: 8.0),
-                            child: Text(
-                              timeLabels[value.toInt()],
-                              style: const TextStyle(
-                                color: AppColors.textPrimary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          );
-                        }
-                        return const Text('');
-                      },
-                    ),
-
-
-                  ),
-                  leftTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      interval: 5,
-                      getTitlesWidget: (value, meta) {
-                        return Text(
-                          '${value.toInt()}°',
-                          style: const TextStyle(
-                            color: AppColors.textPrimary,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        );
-                      },
-                      reservedSize: 30,
-                    ),
-                  ),
-                ),
-                borderData: FlBorderData(
-                  show: true,
-                  border: Border.all(color: Colors.grey.withOpacity(0.2)),
-                ),
-                minX: 0,
-                maxX: 5,
-                minY: displayTemperatures.reduce((a, b) => a < b ? a : b) - 5,
-                maxY: displayTemperatures.reduce((a, b) => a > b ? a : b) + 5,
-                lineBarsData: [
-                  LineChartBarData(
-                    spots: List.generate(
-                      displayTemperatures.length,
-                          (index) => FlSpot(index.toDouble(), displayTemperatures[index]),
-                    ),
-                    isCurved: true,
-                    color: Colors.blue,
-                    barWidth: 3,
-                    isStrokeCapRound: true,
-                    dotData: FlDotData(
-                      show: true,
-                      getDotPainter: (spot, percent, barData, index) {
-                        return FlDotCirclePainter(
-                          radius: 4,
-                          color: Colors.blue,
-                          strokeWidth: 2,
-                          strokeColor: Colors.white,
-                        );
-                      },
-                    ),
-                    belowBarData: BarAreaData(
-                      show: true,
-                      color: Colors.blue.withOpacity(0.1),
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.blue.withOpacity(0.2),
-                          Colors.blue.withOpacity(0.0),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-      )
-    );
-
-
-  }
+        metric: ForecastMetric.temperature,
+        condition: condition,
+        now: now,
+      );
 }

@@ -7,6 +7,7 @@ class CurrentWeather {
   final double minTemp;
   final String condition;
   final String timezone;
+  final bool isDay;
 
   CurrentWeather({
     required this.location,
@@ -17,6 +18,7 @@ class CurrentWeather {
     required this.minTemp,
     required this.condition,
     required this.timezone,
+    this.isDay = true,
   });
 
   factory CurrentWeather.fromJson(Map<String, dynamic> json) {
@@ -24,17 +26,21 @@ class CurrentWeather {
       location: json['location']['name'] ?? '',
       region: json['location']['region'],
       country: json['location']['country'],
-      temperature: (json['current']['temp_c'] ?? 0.0).toDouble(),
-      maxTemp: (json['forecast']['forecastday'][0]['day']['maxtemp_c'] ?? 0.0).toDouble(),
-      minTemp: (json['forecast']['forecastday'][0]['day']['mintemp_c'] ?? 0.0).toDouble(),
+      temperature: (json['current']['temp_c'] as num).toDouble(),
+      maxTemp: (json['forecast']['forecastday'][0]['day']['maxtemp_c'] as num)
+          .toDouble(),
+      minTemp: (json['forecast']['forecastday'][0]['day']['mintemp_c'] as num)
+          .toDouble(),
       condition: json['current']['condition']['text'] ?? '',
       timezone: json['location']['tz_id'] ?? '',
+      isDay: json['current']['is_day'] == 1,
     );
   }
 }
 
 class HourlyForecast {
   final String time;
+  final DateTime timestamp;
   final double temperature;
   final String condition;
   final double? humidity;
@@ -48,6 +54,7 @@ class HourlyForecast {
 
   HourlyForecast({
     required this.time,
+    required this.timestamp,
     required this.temperature,
     required this.condition,
     this.humidity,
@@ -63,6 +70,9 @@ class HourlyForecast {
   factory HourlyForecast.fromJson(Map<String, dynamic> json) {
     return HourlyForecast(
       time: json['time'].split(' ')[1],
+      timestamp: DateTime.fromMillisecondsSinceEpoch(
+          (json['time_epoch'] as num).toInt() * 1000,
+          isUtc: true),
       temperature: json['temp_c'].toDouble(),
       condition: json['condition']['text'],
       humidity: json['humidity']?.toDouble(),
@@ -90,6 +100,7 @@ class DailyForecast {
     required this.condition,
   });
 }
+
 class CurrentWeatherDetails {
   final double temperature;
   final double feelsLikeTemperature;
@@ -101,8 +112,8 @@ class CurrentWeatherDetails {
   final double windGusts;
   final String windDirection;
   final double uvIndex;
-  final DateTime sunrise;
-  final DateTime sunset;
+  final DateTime? sunrise;
+  final DateTime? sunset;
   final double moonIllumination;
   final String moonPhase;
   final double dewPoint;
@@ -110,8 +121,7 @@ class CurrentWeatherDetails {
   final int chanceOfRain;
   final int chanceOfSnow;
   final double maxDailyWind;
-  final double yesterdayMaxWind;
-
+  final double? yesterdayMaxWind;
 
   CurrentWeatherDetails({
     required this.temperature,
@@ -133,6 +143,66 @@ class CurrentWeatherDetails {
     required this.chanceOfRain,
     required this.chanceOfSnow,
     required this.maxDailyWind,
-    required this.yesterdayMaxWind,
+    this.yesterdayMaxWind,
   });
+}
+
+enum AirQualityCategory {
+  good('Good'),
+  moderate('Moderate'),
+  unhealthyForSensitiveGroups('Unhealthy for sensitive groups'),
+  unhealthy('Unhealthy'),
+  veryUnhealthy('Very unhealthy'),
+  hazardous('Hazardous');
+
+  const AirQualityCategory(this.label);
+  final String label;
+  int get epaIndex => index + 1;
+
+  static AirQualityCategory? fromEpaIndex(Object? value) {
+    final index = int.tryParse('$value');
+    return index != null && index >= 1 && index <= values.length
+        ? values[index - 1]
+        : null;
+  }
+}
+
+class CitySuggestion {
+  final String name;
+  final String region;
+  final String country;
+  final double latitude;
+  final double longitude;
+
+  const CitySuggestion(
+      {required this.name,
+      required this.region,
+      required this.country,
+      required this.latitude,
+      required this.longitude});
+
+  factory CitySuggestion.fromJson(Map<String, dynamic> json) => CitySuggestion(
+        name: json['name'] as String,
+        region: json['region'] as String? ?? '',
+        country: json['country'] as String? ?? '',
+        latitude: (json['lat'] as num).toDouble(),
+        longitude: (json['lon'] as num).toDouble(),
+      );
+}
+
+class WeatherData {
+  final CurrentWeather current;
+  final Map<String, double> coordinates;
+  final List<HourlyForecast> hourly;
+  final List<DailyForecast> daily;
+  final CurrentWeatherDetails details;
+  final AirQualityCategory? airQuality;
+
+  const WeatherData(
+      {required this.current,
+      required this.coordinates,
+      required this.hourly,
+      required this.daily,
+      required this.details,
+      required this.airQuality});
 }

@@ -1,7 +1,6 @@
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
-import 'package:translator/translator.dart';
 
 class LocationInfo {
   final String cityName;
@@ -18,8 +17,6 @@ class LocationInfo {
 }
 
 class LocationService {
-  final GoogleTranslator _translator = GoogleTranslator();
-
   Future<Position> getCurrentLocation() async {
     bool serviceEnabled;
     LocationPermission permission;
@@ -45,35 +42,22 @@ class LocationService {
 
     // Получаем текущее местоположение
     return await Geolocator.getCurrentPosition(
-      desiredAccuracy: LocationAccuracy.high,
+      desiredAccuracy: LocationAccuracy.medium,
+      timeLimit: const Duration(seconds: 15),
     );
   }
 
-  Future<String?> _translateToEnglish(String text) async {
+  Future<LocationInfo> getCityFromCoordinates(double lat, double lon,
+      {bool translate = true}) async {
     try {
-      // Проверяем, содержит ли текст только латинские буквы
-      if (RegExp(r'^[a-zA-Z\s]+$').hasMatch(text)) {
-        return text; // Если текст уже на английском, возвращаем как есть
-      }
-
-      final translation = await _translator.translate(
-        text,
-        from: 'auto', // Автоопределение языка
-        to: 'en',
-      );
-      return translation.text;
-    } catch (e) {
-      print('Error translating text: $e');
-      return text; // В случае ошибки возвращаем оригинальный текст
-    }
-  }
-
-  Future<LocationInfo> getCityFromCoordinates(double lat, double lon, {bool translate = true}) async {
-    try {
-      final url = Uri.parse('https://nominatim.openstreetmap.org/reverse?format=json&lat=$lat&lon=$lon&addressdetails=1');
+      final url = Uri.parse(
+          'https://nominatim.openstreetmap.org/reverse?format=json&lat=$lat&lon=$lon&addressdetails=1');
       final response = await http.get(
         url,
-        headers: {'User-Agent': 'ViWeather/1.0'},
+        headers: {
+          'User-Agent': 'ViWeather/1.0',
+          if (translate) 'Accept-Language': 'en'
+        },
       ).timeout(
         const Duration(seconds: 5),
         onTimeout: () {
@@ -99,14 +83,7 @@ class LocationService {
         // Get full address for better context
         String fullAddress = data['display_name'] ?? '';
 
-
         if (cityName != null) {
-          if (translate) {
-            // Translate city name to English
-            final translatedName = await _translateToEnglish(cityName);
-            cityName = translatedName ?? cityName;
-          }
-
           return LocationInfo(
             cityName: cityName,
             countryCode: countryCode,
@@ -117,24 +94,25 @@ class LocationService {
 
         // If no city found, return coordinates with country info
         return LocationInfo(
-          cityName: '${lat.toStringAsFixed(2)}°N, ${lon.toStringAsFixed(2)}°E',
+          cityName:
+              '${lat.abs().toStringAsFixed(2)}°${lat < 0 ? 'S' : 'N'}, ${lon.abs().toStringAsFixed(2)}°${lon < 0 ? 'W' : 'E'}',
           countryCode: countryCode,
           countryName: countryName,
           fullAddress: fullAddress,
         );
       } else {
-        print('Error response from Nominatim: ${response.body}');
         return LocationInfo(
-          cityName: '${lat.toStringAsFixed(2)}°N, ${lon.toStringAsFixed(2)}°E',
+          cityName:
+              '${lat.abs().toStringAsFixed(2)}°${lat < 0 ? 'S' : 'N'}, ${lon.abs().toStringAsFixed(2)}°${lon < 0 ? 'W' : 'E'}',
           countryCode: '',
           countryName: '',
           fullAddress: '',
         );
       }
     } catch (e) {
-      print('Error getting city name: $e');
       return LocationInfo(
-        cityName: '${lat.toStringAsFixed(2)}°N, ${lon.toStringAsFixed(2)}°E',
+        cityName:
+            '${lat.abs().toStringAsFixed(2)}°${lat < 0 ? 'S' : 'N'}, ${lon.abs().toStringAsFixed(2)}°${lon < 0 ? 'W' : 'E'}',
         countryCode: '',
         countryName: '',
         fullAddress: '',

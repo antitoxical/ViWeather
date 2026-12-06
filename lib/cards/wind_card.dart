@@ -11,11 +11,10 @@ class WindCard extends StatelessWidget {
   final String condition;
   final bool isDay;
   final double maxDailyWind;
-  final double yesterdayMaxWind;
+  final double? yesterdayMaxWind;
   final VoidCallback? onTap;
   final List<HourlyForecast>? hourlyData;
   final String timezone;
-
 
   const WindCard({
     Key? key,
@@ -24,12 +23,11 @@ class WindCard extends StatelessWidget {
     required this.windDirection,
     required this.condition,
     required this.maxDailyWind,
-    required this.yesterdayMaxWind,
+    this.yesterdayMaxWind,
     required this.timezone,
     this.isDay = true,
     this.onTap,
     this.hourlyData,
-
   }) : super(key: key);
 
   @override
@@ -112,7 +110,7 @@ class WindCard extends StatelessWidget {
           yesterdayMaxWind: yesterdayMaxWind,
           isDay: isDay,
           hourlyData: hourlyData,
-          timezone:timezone,
+          timezone: timezone,
         ),
       ),
     );

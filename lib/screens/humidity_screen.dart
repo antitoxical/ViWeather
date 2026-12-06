@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:viweather1/theme/app_colors.dart';
 import 'package:viweather1/widgets/humidity_chart.dart';
@@ -18,7 +17,6 @@ class HumidityDetailScreen extends StatelessWidget {
     required this.isDay,
     this.hourlyData,
     required this.timezone,
-
   });
 
   String _getHumidityDescription(double humidity) {
@@ -45,7 +43,8 @@ class HumidityDetailScreen extends StatelessWidget {
     final dewPointDescription = _getDewPointDescription(dewPoint);
 
     return Scaffold(
-      backgroundColor: isDay ? AppColors.clearDayStart : AppColors.clearNightEnd,
+      backgroundColor:
+          isDay ? AppColors.clearDayStart : AppColors.clearNightEnd,
       appBar: AppBar(
         title: const Text('Humidity',
             style: TextStyle(
@@ -68,14 +67,19 @@ class HumidityDetailScreen extends StatelessWidget {
             const SizedBox(height: 16),
             if (hourlyData != null && hourlyData!.isNotEmpty)
               HumidityChart(
-                humidities: hourlyData!.map((h) => h.humidity?.toDouble() ?? 0.0).toList(),
+                hourlyData: hourlyData!,
                 timezone: timezone,
                 isDay: isDay,
               ),
             const SizedBox(height: 16),
-            _buildInfoCard('Dew Point', '${dewPoint.toStringAsFixed(1)}°', dewPointDescription, Icons.thermostat),
+            _buildInfoCard('Dew Point', '${dewPoint.toStringAsFixed(1)}°',
+                dewPointDescription, Icons.thermostat),
             const SizedBox(height: 16),
-            _buildInfoCard('Comfort Level', _getComfortDescription(humidity, dewPoint), '', Icons.sentiment_satisfied),
+            _buildInfoCard(
+                'Comfort Level',
+                _getComfortDescription(humidity, dewPoint),
+                '',
+                Icons.sentiment_satisfied),
           ],
         ),
       ),
@@ -85,7 +89,9 @@ class HumidityDetailScreen extends StatelessWidget {
   Widget _buildMainCard(String description) {
     return Container(
       decoration: BoxDecoration(
-        color: isDay ? Colors.white.withOpacity(0.1) : Colors.black.withOpacity(0.2),
+        color: isDay
+            ? Colors.white.withOpacity(0.1)
+            : Colors.black.withOpacity(0.2),
         borderRadius: BorderRadius.circular(16),
       ),
       padding: const EdgeInsets.all(24),
@@ -122,11 +128,13 @@ class HumidityDetailScreen extends StatelessWidget {
     );
   }
 
-
-  Widget _buildInfoCard(String title, String value, String description, IconData icon) {
+  Widget _buildInfoCard(
+      String title, String value, String description, IconData icon) {
     return Container(
       decoration: BoxDecoration(
-        color: isDay ? Colors.white.withOpacity(0.1) : Colors.black.withOpacity(0.2),
+        color: isDay
+            ? Colors.white.withOpacity(0.1)
+            : Colors.black.withOpacity(0.2),
         borderRadius: BorderRadius.circular(16),
       ),
       padding: const EdgeInsets.all(24),

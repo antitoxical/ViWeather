@@ -9,9 +9,8 @@ class ClothingRecommendation {
     required this.description,
   });
 
-  factory ClothingRecommendation.fromWeather(double temperature, String condition) {
-    final lowerCondition = condition.toLowerCase();
-    
+  factory ClothingRecommendation.fromWeather(
+      double temperature, String condition) {
     if (temperature > 25) {
       return ClothingRecommendation(
         mainRecommendation: 'Light clothing',
@@ -22,7 +21,8 @@ class ClothingRecommendation {
       return ClothingRecommendation(
         mainRecommendation: 'Seasonal clothing',
         accessories: ['Light jacket', 'Umbrella'],
-        description: 'Temperature is comfortable, but it might be cool in the evening',
+        description:
+            'Temperature is comfortable, but it might be cool in the evening',
       );
     } else if (temperature > 5) {
       return ClothingRecommendation(
@@ -33,9 +33,15 @@ class ClothingRecommendation {
     } else {
       return ClothingRecommendation(
         mainRecommendation: 'Winter clothing',
-        accessories: ['Warm jacket', 'Hat', 'Scarf', 'Gloves', 'Thermal underwear'],
+        accessories: [
+          'Warm jacket',
+          'Hat',
+          'Scarf',
+          'Gloves',
+          'Thermal underwear'
+        ],
         description: 'It\'s cold outside, dress very warmly',
       );
     }
   }
-} 
+}
