@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
-import 'dart:ui';  // Добавляем импорт для ImageFilter
+import 'dart:async';
 import 'package:viweather1/models/weather_model.dart';
 import 'package:viweather1/services/weather_service.dart';
 import 'package:viweather1/services/location_service.dart';
@@ -17,198 +16,169 @@ import '../cards/pressure_card.dart';
 import '../cards/sunrise_card.dart';
 import '../cards/wind_card.dart';
 import 'package:viweather1/cards/clothing_recommendation_card.dart';
-import 'package:flutter/rendering.dart';
 import 'package:viweather1/widgets/weather_card_base.dart';
-
-
 
 import '../theme/app_colors.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({Key? key}) : super(key: key);
+  const HomeScreen({super.key, this.weatherService, this.locationService});
+
+  final WeatherService? weatherService;
+  final LocationService? locationService;
 
   @override
-  _HomeScreenState createState() => _HomeScreenState();
+  State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final WeatherService _weatherService = WeatherService();
-  final LocationService _locationService = LocationService();
+  late final WeatherService _weatherService =
+      widget.weatherService ?? WeatherService();
+  late final LocationService _locationService =
+      widget.locationService ?? LocationService();
   bool _isLoading = true;
+  String? _errorMessage;
+  String? _searchError;
+  int _weatherRequestId = 0;
+  int _searchRequestId = 0;
+  Timer? _searchDebounce;
 
   CurrentWeather? currentWeather;
   List<HourlyForecast>? hourlyForecast;
   List<DailyForecast>? dailyForecast;
   CurrentWeatherDetails? currentWeatherDetails;
-  Position? currentPosition;
   Map<String, double>? cityCoordinates;
-  int airQualityIndex = 0;
+  AirQualityCategory? airQuality;
 
   final TextEditingController _cityController = TextEditingController();
-  List<Map<String, dynamic>> _citySuggestions = [];
+  List<CitySuggestion> _citySuggestions = [];
   bool _isSearching = false;
   bool _suppressSearch = false;
 
+  void _setCityText(String text) {
+    _suppressSearch = true;
+    _cityController.text = text;
+    _suppressSearch = false;
+  }
+
   Future<void> _getCurrentLocation() async {
+    final requestId = ++_weatherRequestId;
     try {
       final position = await _locationService.getCurrentLocation();
+      if (!mounted || requestId != _weatherRequestId) return;
+      await _fetchWeather(
+          '${position.latitude},${position.longitude}', requestId);
+    } catch (_) {
+      if (!mounted || requestId != _weatherRequestId) return;
       setState(() {
-        currentPosition = position;
-        cityCoordinates = {
-          'latitude': position.latitude,
-          'longitude': position.longitude,
-        };
-      });
-      await fetchWeatherDataByCoordinates(position.latitude, position.longitude);
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error getting location: $e')),
-      );
-    }
-  }
-
-  Future<void> fetchWeatherDataByCoordinates(double lat, double lon) async {
-    try {
-      final locationInfo = await _locationService.getCityFromCoordinates(lat, lon, translate: true);
-      if (locationInfo.cityName.isNotEmpty) {
-        _cityController.text = locationInfo.cityName;
-        await fetchWeatherData(locationInfo.cityName);
-      } else {
-        throw Exception('Could not determine city name');
-      }
-    } catch (e) {
-      print('Error fetching weather data: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error getting weather data: $e')),
-      );
-    }
-  }
-
-  Future<void> fetchWeatherData(String city) async {
-    try {
-      setState(() => _isLoading = true);
-
-      // Получаем координаты города
-      final coordinates = await _weatherService.getCityCoordinates(city);
-      setState(() => cityCoordinates = coordinates);
-
-      final current = await _weatherService.getCurrentWeather(city);
-      final hourly = await _weatherService.getHourlyForecast(city);
-      final daily = await _weatherService.getDailyForecast(city);
-      final details = await _weatherService.getCurrentWeatherDetails(city);
-      final aqi = await _weatherService.getAirQuality(city);
-
-      setState(() {
-        currentWeather = current;
-        hourlyForecast = hourly;
-        dailyForecast = daily;
-        currentWeatherDetails = details;
-        airQualityIndex = aqi;
         _isLoading = false;
+        _errorMessage = 'Location unavailable. Search for a city manually.';
       });
-    } catch (e) {
-      print('Error fetching weather data: $e');
-      setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error getting weather data: $e')),
-      );
     }
   }
 
-  Future<void> _searchCities(String query) async {
-    if (query.isEmpty) {
-      setState(() {
-        _citySuggestions = [];
-        _isSearching = false;
-      });
-      return;
-    }
+  Future<void> fetchWeatherDataByCoordinates(double lat, double lon) =>
+      fetchWeatherData('$lat,$lon');
 
+  Future<void> fetchWeatherData(String query) async {
+    if (!mounted || query.trim().isEmpty) return;
+    final requestId = ++_weatherRequestId;
+    _searchRequestId++;
+    _searchDebounce?.cancel();
     setState(() {
-      _isSearching = true;
+      _isLoading = true;
+      _errorMessage = null;
+      _searchError = null;
+      _citySuggestions = [];
+      _isSearching = false;
     });
+    await _fetchWeather(query, requestId);
+  }
 
+  Future<void> _fetchWeather(String query, int requestId) async {
+    try {
+      final data = await _weatherService.getAllWeatherData(query);
+      if (!mounted || requestId != _weatherRequestId) return;
+      setState(() {
+        currentWeather = data.current;
+        hourlyForecast = data.hourly;
+        dailyForecast = data.daily;
+        currentWeatherDetails = data.details;
+        cityCoordinates = data.coordinates;
+        airQuality = data.airQuality;
+        _isLoading = false;
+        _errorMessage = null;
+        _setCityText(data.current.location);
+      });
+    } catch (error) {
+      if (!mounted || requestId != _weatherRequestId) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = error is WeatherException
+            ? error.message
+            : 'Could not load weather. Please try again.';
+      });
+    }
+  }
+
+  void _onCityChanged() {
+    if (_suppressSearch) return;
+    _searchDebounce?.cancel();
+    final requestId = ++_searchRequestId;
+    final query = _cityController.text.trim();
+    // Editing expresses a new location intent, even before Search is pressed.
+    // A late GPS fix or old forecast must not replace the text being entered.
+    _weatherRequestId++;
+    setState(() {
+      _isLoading = false;
+      _errorMessage = null;
+      _citySuggestions = [];
+      _isSearching = query.isNotEmpty;
+      _searchError = null;
+    });
+    if (query.isNotEmpty) {
+      _searchDebounce = Timer(const Duration(milliseconds: 300),
+          () => _searchCities(query, requestId));
+    }
+  }
+
+  Future<void> _searchCities(String query, int requestId) async {
     try {
       final suggestions = await _weatherService.searchCities(query);
+      if (!mounted || requestId != _searchRequestId) return;
       setState(() {
         _citySuggestions = suggestions;
         _isSearching = false;
       });
-    } catch (e) {
-      print('Error searching cities: $e');
+    } catch (_) {
+      if (!mounted || requestId != _searchRequestId) return;
       setState(() {
         _isSearching = false;
+        _searchError =
+            'City suggestions are unavailable. You can still search.';
       });
     }
   }
 
-  Future<void> _handleMapLocationSelected(double lat, double lon, LocationInfo locationInfo) async {
-    try {
-      if (locationInfo.cityName.isNotEmpty) {
-        _cityController.text = locationInfo.cityName;
-        await fetchWeatherData(locationInfo.cityName);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not determine city name for selected location')),
-        );
-      }
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error getting city name: $e')),
-      );
-    }
-  }
+  Future<void> _handleMapLocationSelected(
+          double lat, double lon, LocationInfo locationInfo) =>
+      fetchWeatherDataByCoordinates(lat, lon);
 
   @override
   void initState() {
     super.initState();
     _getCurrentLocation();
-    _cityController.addListener(() {
-      if (_suppressSearch) return;
-      _searchCities(_cityController.text);
-    });
+    _cityController.addListener(_onCityChanged);
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
+    _cityController.removeListener(_onCityChanged);
     _cityController.dispose();
     super.dispose();
   }
 
-  bool _isDayTime() {
-    if (currentWeather == null) return true;
-
-    final now = DateTime.now();
-    // Преобразуем строку timezone в число, убирая все нечисловые символы
-    final timezoneStr = currentWeather!.timezone.replaceAll(RegExp(r'[^0-9-]'), '');
-    final timezone = int.tryParse(timezoneStr) ?? 0;
-    final localTime = now.add(Duration(hours: timezone));
-
-    return localTime.hour >= 6 && localTime.hour < 20;
-  }
-
-  Widget _buildWeatherCard({required Widget child}) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(15),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(15),
-            border: Border.all(
-              color: Colors.white.withOpacity(0.2),
-              width: 0.5,
-            ),
-          ),
-          child: Padding(
-            padding: EdgeInsets.all(16),
-            child: child,
-          ),
-        ),
-      ),
-    );
-  }
+  bool _isDayTime() => currentWeather?.isDay ?? true;
 
   @override
   Widget build(BuildContext context) {
@@ -246,13 +216,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                 labelStyle: TextStyle(color: Colors.white),
                                 suffixIcon: _isSearching
                                     ? SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                                  ),
-                                )
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          valueColor:
+                                              AlwaysStoppedAnimation<Color>(
+                                                  Colors.white),
+                                        ),
+                                      )
                                     : null,
                               ),
                               style: TextStyle(color: Colors.white),
@@ -266,14 +238,17 @@ class _HomeScreenState extends State<HomeScreen> {
                                 fetchWeatherData(city);
                               } else {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('Please enter a city name')),
+                                  SnackBar(
+                                      content:
+                                          Text('Please enter a city name')),
                                 );
                               }
                             },
                             style: ElevatedButton.styleFrom(
                               backgroundColor: Colors.white.withOpacity(0.2),
                             ),
-                            child: Text('Search', style: TextStyle(color: Colors.white)),
+                            child: Text('Search',
+                                style: TextStyle(color: Colors.white)),
                           ),
                         ],
                       ),
@@ -287,328 +262,454 @@ class _HomeScreenState extends State<HomeScreen> {
                               color: Colors.white.withOpacity(0.2),
                             ),
                           ),
+                          constraints: const BoxConstraints(maxHeight: 160),
                           child: ListView.builder(
                             shrinkWrap: true,
                             padding: EdgeInsets.zero,
                             itemCount: _citySuggestions.length,
                             itemBuilder: (context, index) {
                               final city = _citySuggestions[index];
-                              return ListTile(
-                                title: Text(
-                                  city['name']!,
-                                  style: TextStyle(color: Colors.white),
-                                ),
-                                subtitle: Text(
-                                  '${city['region']!}, ${city['country']!}',
-                                  style: TextStyle(color: Colors.white.withOpacity(0.7)),
-                                ),
-                                onTap: () {
-                                  setState(() {
-                                    _suppressSearch = true;
-                                    _cityController.text = city['name']!;
-                                    _citySuggestions = [];
-                                  });
-
-                                  fetchWeatherData(city['name']!);
-                                  FocusScope.of(context).unfocus();
-                                  Future.delayed(Duration(milliseconds: 100), (){
-                                    setState(() {
-                                      _suppressSearch = false;
-                                    });
-                                  });
-                                },
-                              );
+                              return Material(
+                                  type: MaterialType.transparency,
+                                  child: ListTile(
+                                    title: Text(
+                                      city.name,
+                                      style: TextStyle(color: Colors.white),
+                                    ),
+                                    subtitle: Text(
+                                      '${city.region}, ${city.country}',
+                                      style: TextStyle(
+                                          color: Colors.white.withOpacity(0.7)),
+                                    ),
+                                    onTap: () {
+                                      _setCityText(city.name);
+                                      FocusScope.of(context).unfocus();
+                                      fetchWeatherDataByCoordinates(
+                                          city.latitude, city.longitude);
+                                    },
+                                  ));
                             },
                           ),
                         ),
                     ],
                   ),
                 ),
+                if (_searchError != null)
+                  Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Text(_searchError!,
+                          style: const TextStyle(color: Colors.white))),
+                if (_isLoading && currentWeather != null)
+                  const LinearProgressIndicator(),
+                if (_errorMessage != null && currentWeather != null)
+                  Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(_errorMessage!,
+                          style: const TextStyle(color: Colors.white))),
                 Expanded(
-
-                  child: SingleChildScrollView(
-                    physics: AlwaysScrollableScrollPhysics(),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (currentWeather != null)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Center(
-                                  child: Column(
-                                    children: [
-                                      Text(
-                                        currentWeather!.location,
-                                        style: TextStyle(
-                                          color: AppColors.textPrimary,
-                                          fontSize: 32,
-                                          fontWeight: FontWeight.w300,
-                                        ),
-                                        textAlign: TextAlign.center,
-                                      ),
-                                      if (currentWeather!.region != null && currentWeather!.country != null)
-                                        Text(
-                                          '${currentWeather!.region}, ${currentWeather!.country}',
-                                          style: TextStyle(
-                                            color: AppColors.textSecondary,
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w400,
+                  child: _isLoading && currentWeather == null
+                      ? const Center(child: CircularProgressIndicator())
+                      : currentWeather == null
+                          ? Center(
+                              child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Text(
+                                  _errorMessage ??
+                                      'Search for a city to see its weather.',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: Colors.white)),
+                            ))
+                          : SingleChildScrollView(
+                              physics: AlwaysScrollableScrollPhysics(),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (currentWeather != null)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 16.0),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Center(
+                                            child: Column(
+                                              children: [
+                                                Text(
+                                                  currentWeather!.location,
+                                                  style: TextStyle(
+                                                    color:
+                                                        AppColors.textPrimary,
+                                                    fontSize: 32,
+                                                    fontWeight: FontWeight.w300,
+                                                  ),
+                                                  textAlign: TextAlign.center,
+                                                ),
+                                                if (currentWeather!.region !=
+                                                        null &&
+                                                    currentWeather!.country !=
+                                                        null)
+                                                  Text(
+                                                    '${currentWeather!.region}, ${currentWeather!.country}',
+                                                    style: TextStyle(
+                                                      color: AppColors
+                                                          .textSecondary,
+                                                      fontSize: 16,
+                                                      fontWeight:
+                                                          FontWeight.w400,
+                                                    ),
+                                                    textAlign: TextAlign.center,
+                                                  ),
+                                              ],
+                                            ),
                                           ),
-                                          textAlign: TextAlign.center,
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                Center(
-                                  child: Text(
-                                    '${currentWeather!.temperature.toStringAsFixed(0)}°',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 96,
-                                      fontWeight: FontWeight.w200,
-                                    ),
-                                  ),
-                                ),
-                                Center(
-                                  child: Text(
-                                    currentWeather!.condition,
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.w300,
-                                    ),
-                                  ),
-                                ),
-                                Center(
-                                  child: Text(
-                                    'H:${currentWeather!.maxTemp.toStringAsFixed(0)}° L:${currentWeather!.minTemp.toStringAsFixed(0)}°',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.w400,
-                                    ),
-                                  ),
-                                ),
-                                SizedBox(height: 20),
-
-
-
-                                if (dailyForecast != null)
-                                  Padding(
-                                    padding: const EdgeInsets.all(16.0),
-                                    child: Container(
-                                      width: double.infinity,
-                                      child: WeatherCardBase(
-                                        condition: currentWeather?.condition ?? 'Clear',
-                                        isDay: isDay,
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              'DAILY FORECAST',
+                                          Center(
+                                            child: Text(
+                                              '${currentWeather!.temperature.toStringAsFixed(0)}°',
                                               style: TextStyle(
                                                 color: Colors.white,
-                                                fontSize: 18,
-                                                fontWeight: FontWeight.bold,
+                                                fontSize: 96,
+                                                fontWeight: FontWeight.w200,
                                               ),
                                             ),
-                                            ListView.builder(
-                                              shrinkWrap: true,
-                                              physics: NeverScrollableScrollPhysics(),
-                                              itemCount: dailyForecast!.length,
-                                              itemBuilder: (context, index) {
-                                                final forecast = dailyForecast![index];
-                                                return Padding(
-                                                  padding: const EdgeInsets.symmetric(vertical: 8.0),
-                                                  child: Row(
-                                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          ),
+                                          Center(
+                                            child: Text(
+                                              currentWeather!.condition,
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 24,
+                                                fontWeight: FontWeight.w300,
+                                              ),
+                                            ),
+                                          ),
+                                          Center(
+                                            child: Text(
+                                              'H:${currentWeather!.maxTemp.toStringAsFixed(0)}° L:${currentWeather!.minTemp.toStringAsFixed(0)}°',
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 20,
+                                                fontWeight: FontWeight.w400,
+                                              ),
+                                            ),
+                                          ),
+                                          SizedBox(height: 20),
+                                          if (dailyForecast != null)
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.all(16.0),
+                                              child: Container(
+                                                width: double.infinity,
+                                                child: WeatherCardBase(
+                                                  condition: currentWeather
+                                                          ?.condition ??
+                                                      'Clear',
+                                                  isDay: isDay,
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
                                                     children: [
-                                                      Row(
-                                                        children: [
-                                                          AnimatedWeatherIcon(
-                                                            condition: forecast.condition,
-                                                            size: 24,
-                                                          ),
-                                                          SizedBox(width: 8),
-                                                          Text(
-                                                            DateFormat.E().format(DateTime.parse(forecast.day)),
-                                                            style: TextStyle(
-                                                              color: Colors.white,
-                                                              fontSize: 18,
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ),
                                                       Text(
-                                                        '${forecast.maxTemp.toStringAsFixed(0)}°/${forecast.minTemp.toStringAsFixed(0)}°',
+                                                        'DAILY FORECAST',
                                                         style: TextStyle(
                                                           color: Colors.white,
                                                           fontSize: 18,
+                                                          fontWeight:
+                                                              FontWeight.bold,
                                                         ),
+                                                      ),
+                                                      ListView.builder(
+                                                        shrinkWrap: true,
+                                                        physics:
+                                                            NeverScrollableScrollPhysics(),
+                                                        itemCount:
+                                                            dailyForecast!
+                                                                .length,
+                                                        itemBuilder:
+                                                            (context, index) {
+                                                          final forecast =
+                                                              dailyForecast![
+                                                                  index];
+                                                          return Padding(
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .symmetric(
+                                                                    vertical:
+                                                                        8.0),
+                                                            child: Row(
+                                                              mainAxisAlignment:
+                                                                  MainAxisAlignment
+                                                                      .spaceBetween,
+                                                              children: [
+                                                                Row(
+                                                                  children: [
+                                                                    AnimatedWeatherIcon(
+                                                                      condition:
+                                                                          forecast
+                                                                              .condition,
+                                                                      size: 24,
+                                                                    ),
+                                                                    SizedBox(
+                                                                        width:
+                                                                            8),
+                                                                    Text(
+                                                                      DateFormat
+                                                                              .E()
+                                                                          .format(
+                                                                              DateTime.parse(forecast.day)),
+                                                                      style:
+                                                                          TextStyle(
+                                                                        color: Colors
+                                                                            .white,
+                                                                        fontSize:
+                                                                            18,
+                                                                      ),
+                                                                    ),
+                                                                  ],
+                                                                ),
+                                                                Text(
+                                                                  '${forecast.maxTemp.toStringAsFixed(0)}°/${forecast.minTemp.toStringAsFixed(0)}°',
+                                                                  style:
+                                                                      TextStyle(
+                                                                    color: Colors
+                                                                        .white,
+                                                                    fontSize:
+                                                                        18,
+                                                                  ),
+                                                                ),
+                                                              ],
+                                                            ),
+                                                          );
+                                                        },
                                                       ),
                                                     ],
                                                   ),
-                                                );
-                                              },
+                                                ),
+                                              ),
                                             ),
-                                          ],
-                                        ),
+                                          if (hourlyForecast != null &&
+                                              hourlyForecast!.isNotEmpty)
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      vertical: 8.0),
+                                              child: TemperatureChart(
+                                                hourlyData: hourlyForecast!,
+                                                timezone:
+                                                    currentWeather!.timezone,
+                                                isDay: isDay,
+                                                condition:
+                                                    currentWeather?.condition ??
+                                                        'Clear',
+                                              ),
+                                            ),
+                                          if (currentWeatherDetails != null)
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.all(16.0),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    'DETAILED INFORMATION',
+                                                    style: TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 18,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 16),
+                                                  if (cityCoordinates != null)
+                                                    Container(
+                                                      width: double.infinity,
+                                                      margin:
+                                                          const EdgeInsets.only(
+                                                              bottom: 16),
+                                                      child: AirQualityCard(
+                                                        category: airQuality,
+                                                        description:
+                                                            'Current air quality in your region',
+                                                        condition:
+                                                            currentWeather!
+                                                                .condition,
+                                                        isDay: isDay,
+                                                      ),
+                                                    ),
+                                                  Container(
+                                                    width: double.infinity,
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                            bottom: 16),
+                                                    child: WindCard(
+                                                      windSpeed:
+                                                          currentWeatherDetails!
+                                                              .windSpeed,
+                                                      windGusts:
+                                                          currentWeatherDetails!
+                                                              .windGusts,
+                                                      windDirection:
+                                                          currentWeatherDetails!
+                                                              .windDirection,
+                                                      condition: currentWeather!
+                                                          .condition,
+                                                      maxDailyWind:
+                                                          currentWeatherDetails!
+                                                              .maxDailyWind,
+                                                      yesterdayMaxWind:
+                                                          currentWeatherDetails!
+                                                              .yesterdayMaxWind,
+                                                      isDay: isDay,
+                                                      hourlyData:
+                                                          hourlyForecast,
+                                                      timezone: currentWeather!
+                                                          .timezone,
+                                                    ),
+                                                  ),
+                                                  Container(
+                                                    width: double.infinity,
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                            bottom: 16),
+                                                    child: HumidityCard(
+                                                      humidity:
+                                                          currentWeatherDetails!
+                                                              .humidity,
+                                                      dewPoint:
+                                                          currentWeatherDetails!
+                                                              .dewPoint,
+                                                      condition: currentWeather!
+                                                          .condition,
+                                                      isDay: isDay,
+                                                      hourlyData:
+                                                          hourlyForecast,
+                                                      timezone: currentWeather!
+                                                          .timezone,
+                                                    ),
+                                                  ),
+                                                  Container(
+                                                    width: double.infinity,
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                            bottom: 16),
+                                                    child: PressureCard(
+                                                      pressure:
+                                                          currentWeatherDetails!
+                                                              .pressure,
+                                                      condition: currentWeather!
+                                                          .condition,
+                                                      isDay: isDay,
+                                                      hourlyData:
+                                                          hourlyForecast,
+                                                      timezone: currentWeather!
+                                                          .timezone,
+                                                    ),
+                                                  ),
+                                                  Container(
+                                                    width: double.infinity,
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                            bottom: 16),
+                                                    child: SunriseSunsetCard(
+                                                      sunrise:
+                                                          currentWeatherDetails!
+                                                              .sunrise,
+                                                      sunset:
+                                                          currentWeatherDetails!
+                                                              .sunset,
+                                                      condition: currentWeather!
+                                                          .condition,
+                                                      isDay: isDay,
+                                                    ),
+                                                  ),
+                                                  Container(
+                                                    width: double.infinity,
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                            bottom: 16),
+                                                    child: MoonPhaseCard(
+                                                      moonIllumination:
+                                                          currentWeatherDetails!
+                                                              .moonIllumination,
+                                                      moonPhase:
+                                                          currentWeatherDetails!
+                                                              .moonPhase,
+                                                      condition: currentWeather!
+                                                          .condition,
+                                                      isDay: isDay,
+                                                    ),
+                                                  ),
+                                                  Container(
+                                                    width: double.infinity,
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                            bottom: 16),
+                                                    child: PrecipitationCard(
+                                                      precipitation:
+                                                          currentWeatherDetails!
+                                                              .precipitation,
+                                                      description:
+                                                          currentWeatherDetails!
+                                                              .chanceOfRain,
+                                                      condition: currentWeather!
+                                                          .condition,
+                                                      isDay: isDay,
+                                                      hourlyData:
+                                                          hourlyForecast,
+                                                      timezone: currentWeather!
+                                                          .timezone,
+                                                    ),
+                                                  ),
+                                                  Container(
+                                                    width: double.infinity,
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                            bottom: 16),
+                                                    child:
+                                                        ClothingRecommendationCard(
+                                                      temperature:
+                                                          currentWeather!
+                                                              .temperature,
+                                                      condition: currentWeather!
+                                                          .condition,
+                                                      isDay: isDay,
+                                                    ),
+                                                  ),
+                                                  Container(
+                                                    height: 200,
+                                                    width: double.infinity,
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                            bottom: 16),
+                                                    child: ClipRRect(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              12),
+                                                      child: WeatherMap(
+                                                        locationService:
+                                                            _locationService,
+                                                        latitude:
+                                                            cityCoordinates![
+                                                                'latitude']!,
+                                                        longitude:
+                                                            cityCoordinates![
+                                                                'longitude']!,
+                                                        onLocationSelected:
+                                                            _handleMapLocationSelected,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                        ],
                                       ),
                                     ),
-                                  ),
-
-                                if (hourlyForecast != null && hourlyForecast!.length == 24)
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 8.0),
-                                    child: TemperatureChart(
-                                      temperatures: hourlyForecast!.map((h) => h.temperature).toList(),
-                                      timezone: currentWeather!.timezone,
-                                      isDay: isDay,
-                                      condition: currentWeather?.condition ?? 'Clear',
-                                    ),
-                                  ),
-
-
-                                if (currentWeatherDetails != null)
-                                  Padding(
-                                    padding: const EdgeInsets.all(16.0),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'DETAILED INFORMATION',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 18,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 16),
-
-                                        if (cityCoordinates != null)
-                                          Container(
-                                            width: double.infinity,
-                                            margin: const EdgeInsets.only(bottom: 16),
-                                            child: AirQualityCard(
-                                              aqi: airQualityIndex,
-                                              description: 'Current air quality in your region',
-                                              condition: currentWeather!.condition,
-                                              isDay: isDay,
-                                            ),
-                                          ),
-
-                                        Container(
-                                          width: double.infinity,
-                                          margin: const EdgeInsets.only(bottom: 16),
-                                          child: WindCard(
-                                            windSpeed: currentWeatherDetails!.windSpeed,
-                                            windGusts: currentWeatherDetails!.windGusts,
-                                            windDirection: currentWeatherDetails!.windDirection,
-                                            condition: currentWeather!.condition,
-                                            maxDailyWind: currentWeatherDetails!.maxDailyWind,
-                                            yesterdayMaxWind: currentWeatherDetails!.yesterdayMaxWind,
-                                            isDay: isDay,
-                                            hourlyData: hourlyForecast,
-                                            timezone:currentWeather!.timezone,
-                                          ),
-                                        ),
-
-                                        Container(
-                                          width: double.infinity,
-                                          margin: const EdgeInsets.only(bottom: 16),
-                                          child: HumidityCard(
-                                            humidity: currentWeatherDetails!.humidity,
-                                            dewPoint: currentWeatherDetails!.dewPoint,
-                                            condition: currentWeather!.condition,
-                                            isDay: isDay,
-                                            hourlyData: hourlyForecast,
-                                            timezone:currentWeather!.timezone,
-
-                                          ),
-                                        ),
-
-                                        Container(
-                                          width: double.infinity,
-                                          margin: const EdgeInsets.only(bottom: 16),
-                                          child: PressureCard(
-                                            pressure: currentWeatherDetails!.pressure,
-                                            condition: currentWeather!.condition,
-                                            isDay: isDay,
-                                            hourlyData: hourlyForecast,
-                                            timezone:currentWeather!.timezone,
-                                          ),
-                                        ),
-
-                                        Container(
-                                          width: double.infinity,
-                                          margin: const EdgeInsets.only(bottom: 16),
-                                          child: SunriseSunsetCard(
-                                            sunrise: currentWeatherDetails!.sunrise,
-                                            sunset: currentWeatherDetails!.sunset,
-                                            condition: currentWeather!.condition,
-                                            isDay: isDay,
-                                          ),
-                                        ),
-
-                                        Container(
-                                          width: double.infinity,
-                                          margin: const EdgeInsets.only(bottom: 16),
-                                          child: MoonPhaseCard(
-                                            moonIllumination: currentWeatherDetails!.moonIllumination,
-                                            moonPhase: currentWeatherDetails!.moonPhase,
-                                            condition: currentWeather!.condition,
-                                            isDay: isDay,
-                                          ),
-                                        ),
-
-                                        Container(
-                                          width: double.infinity,
-                                          margin: const EdgeInsets.only(bottom: 16),
-                                          child: PrecipitationCard(
-                                            precipitation: currentWeatherDetails!.precipitation,
-                                            description: currentWeatherDetails!.chanceOfRain,
-                                            condition: currentWeather!.condition,
-                                            isDay: isDay,
-                                            hourlyData: hourlyForecast,
-                                            timezone:currentWeather!.timezone,
-                                          ),
-                                        ),
-
-                                        Container(
-                                          width: double.infinity,
-                                          margin: const EdgeInsets.only(bottom: 16),
-                                          child: ClothingRecommendationCard(
-                                            temperature: currentWeather!.temperature,
-                                            condition: currentWeather!.condition,
-                                            isDay: isDay,
-                                          ),
-                                        ),
-
-                                        Container(
-                                          height: 200,
-                                          width: double.infinity,
-                                          margin: const EdgeInsets.only(bottom: 16),
-                                          child: ClipRRect(
-                                            borderRadius: BorderRadius.circular(12),
-                                            child: WeatherMap(
-                                              latitude: cityCoordinates!['latitude']!,
-                                              longitude: cityCoordinates!['longitude']!,
-                                              onLocationSelected: _handleMapLocationSelected,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                      ],
-                    ),
-                  ),
                 ),
               ],
             ),

@@ -24,7 +24,8 @@ class PrecipitationDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: isDay ? AppColors.clearDayStart : AppColors.clearNightEnd,
+      backgroundColor:
+          isDay ? AppColors.clearDayStart : AppColors.clearNightEnd,
       appBar: AppBar(
         title: const Text('Precipitation',
             style: TextStyle(
@@ -47,15 +48,17 @@ class PrecipitationDetailScreen extends StatelessWidget {
             const SizedBox(height: 16),
             if (hourlyData != null && hourlyData!.isNotEmpty)
               PrecipitationChart(
-                precipitations: hourlyData!.map((h) => h.precipitation?.toDouble() ?? 0.0).toList(),
+                hourlyData: hourlyData!,
                 timezone: timezone,
                 isDay: isDay,
               ),
             const SizedBox(height: 16),
-            _buildInfoCard('Description', description , Icons.info_outline),
+            _buildInfoCard('Chance of rain today',
+                '${description.toStringAsFixed(0)}%', Icons.info_outline),
             if (probability != null) ...[
               const SizedBox(height: 16),
-              _buildInfoCard('Probability', '${probability!.toStringAsFixed(0)}%' as int, Icons.water_drop),
+              _buildInfoCard('Probability',
+                  '${probability!.toStringAsFixed(0)}%', Icons.water_drop),
             ],
             const SizedBox(height: 24),
             _buildTypesHeader(),
@@ -76,7 +79,9 @@ class PrecipitationDetailScreen extends StatelessWidget {
   Widget _buildMainCard() {
     return Container(
       decoration: BoxDecoration(
-        color: isDay ? Colors.white.withOpacity(0.1) : Colors.black.withOpacity(0.2),
+        color: isDay
+            ? Colors.white.withOpacity(0.1)
+            : Colors.black.withOpacity(0.2),
         borderRadius: BorderRadius.circular(16),
       ),
       padding: const EdgeInsets.all(24),
@@ -110,10 +115,12 @@ class PrecipitationDetailScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildInfoCard(String title, int value, IconData icon) {
+  Widget _buildInfoCard(String title, String value, IconData icon) {
     return Container(
       decoration: BoxDecoration(
-        color: isDay ? Colors.white.withOpacity(0.1) : Colors.black.withOpacity(0.2),
+        color: isDay
+            ? Colors.white.withOpacity(0.1)
+            : Colors.black.withOpacity(0.2),
         borderRadius: BorderRadius.circular(16),
       ),
       padding: const EdgeInsets.all(24),
@@ -131,7 +138,7 @@ class PrecipitationDetailScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Warning',
+                  title,
                   style: TextStyle(
                     color: isDay ? AppColors.textPrimary : Colors.white,
                     fontSize: 20,
@@ -140,7 +147,7 @@ class PrecipitationDetailScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'The probability of continued precipitation within an hour is :${description.toStringAsFixed(0)}%',
+                  value,
                   style: TextStyle(
                     color: isDay ? AppColors.textSecondary : Colors.white70,
                     fontSize: 16,
@@ -172,13 +179,16 @@ class PrecipitationDetailScreen extends StatelessWidget {
   Widget _buildTypeCard(String name, String desc, IconData icon) {
     return Container(
       decoration: BoxDecoration(
-        color: isDay ? Colors.white.withOpacity(0.08) : Colors.black.withOpacity(0.15),
+        color: isDay
+            ? Colors.white.withOpacity(0.08)
+            : Colors.black.withOpacity(0.15),
         borderRadius: BorderRadius.circular(14),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       child: Row(
         children: [
-          Icon(icon, color: isDay ? AppColors.textPrimary : Colors.white, size: 28),
+          Icon(icon,
+              color: isDay ? AppColors.textPrimary : Colors.white, size: 28),
           const SizedBox(width: 14),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,

@@ -3,8 +3,8 @@ import 'package:viweather1/theme/app_colors.dart';
 import 'package:intl/intl.dart';
 
 class SunriseSunsetDetailScreen extends StatelessWidget {
-  final DateTime sunrise;
-  final DateTime sunset;
+  final DateTime? sunrise;
+  final DateTime? sunset;
   final bool isDay;
 
   const SunriseSunsetDetailScreen({
@@ -17,14 +17,18 @@ class SunriseSunsetDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final timeFormat = DateFormat('HH:mm');
-    final sunriseTime = timeFormat.format(sunrise);
-    final sunsetTime = timeFormat.format(sunset);
-    final dayLength = sunset.difference(sunrise);
-    final hours = dayLength.inHours;
-    final minutes = dayLength.inMinutes.remainder(60);
+    final sunriseTime =
+        sunrise == null ? 'Unavailable' : timeFormat.format(sunrise!);
+    final sunsetTime =
+        sunset == null ? 'Unavailable' : timeFormat.format(sunset!);
+    final dayLength =
+        sunrise != null && sunset != null ? sunset!.difference(sunrise!) : null;
+    final hours = dayLength?.inHours;
+    final minutes = dayLength?.inMinutes.remainder(60);
 
     return Scaffold(
-      backgroundColor: isDay ? AppColors.clearDayStart : AppColors.clearNightEnd,
+      backgroundColor:
+          isDay ? AppColors.clearDayStart : AppColors.clearNightEnd,
       appBar: AppBar(
         title: const Text('Sun',
             style: TextStyle(
@@ -45,11 +49,17 @@ class SunriseSunsetDetailScreen extends StatelessWidget {
           children: [
             _buildMainCard(sunriseTime, sunsetTime),
             const SizedBox(height: 16),
-            _buildInfoCard('Day Length', '$hours h ${minutes}m', 'Time between sunrise and sunset', Icons.timer),
+            if (dayLength != null)
+              _buildInfoCard('Day Length', '$hours h ${minutes}m',
+                  'Time between sunrise and sunset', Icons.timer),
             const SizedBox(height: 16),
-            _buildInfoCard('Solar Noon', _calculateSolarNoon(sunrise, sunset), 'The midpoint between sunrise and sunset', Icons.wb_sunny),
+            if (sunrise != null && sunset != null)
+              _buildInfoCard(
+                  'Approximate Solar Noon',
+                  _calculateSolarNoon(sunrise!, sunset!),
+                  'The midpoint between sunrise and sunset',
+                  Icons.wb_sunny),
             const SizedBox(height: 16),
-            _buildInfoCard('Civil Twilight', _calculateCivilTwilight(sunrise, sunset), 'Time when the sun is 6° below the horizon', Icons.brightness_4),
           ],
         ),
       ),
@@ -59,14 +69,18 @@ class SunriseSunsetDetailScreen extends StatelessWidget {
   Widget _buildMainCard(String sunriseTime, String sunsetTime) {
     return Container(
       decoration: BoxDecoration(
-        color: isDay ? Colors.white.withOpacity(0.1) : Colors.black.withOpacity(0.2),
+        color: isDay
+            ? Colors.white.withOpacity(0.1)
+            : Colors.black.withOpacity(0.2),
         borderRadius: BorderRadius.circular(16),
       ),
       padding: const EdgeInsets.all(24),
       child: Column(
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          Wrap(
+            alignment: WrapAlignment.spaceEvenly,
+            spacing: 24,
+            runSpacing: 16,
             children: [
               _buildTimeItem(Icons.wb_sunny, 'Sunrise', sunriseTime),
               _buildTimeItem(Icons.nightlight_round, 'Sunset', sunsetTime),
@@ -107,10 +121,13 @@ class SunriseSunsetDetailScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildInfoCard(String title, String value, String description, IconData icon) {
+  Widget _buildInfoCard(
+      String title, String value, String description, IconData icon) {
     return Container(
       decoration: BoxDecoration(
-        color: isDay ? Colors.white.withOpacity(0.1) : Colors.black.withOpacity(0.2),
+        color: isDay
+            ? Colors.white.withOpacity(0.1)
+            : Colors.black.withOpacity(0.2),
         borderRadius: BorderRadius.circular(16),
       ),
       padding: const EdgeInsets.all(24),
@@ -161,11 +178,5 @@ class SunriseSunsetDetailScreen extends StatelessWidget {
   String _calculateSolarNoon(DateTime sunrise, DateTime sunset) {
     final solarNoon = sunrise.add(sunset.difference(sunrise) ~/ 2);
     return DateFormat('HH:mm').format(solarNoon);
-  }
-
-  String _calculateCivilTwilight(DateTime sunrise, DateTime sunset) {
-    final morningTwilight = sunrise.subtract(const Duration(minutes: 30));
-    final eveningTwilight = sunset.add(const Duration(minutes: 30));
-    return '${DateFormat('HH:mm').format(morningTwilight)} - ${DateFormat('HH:mm').format(eveningTwilight)}';
   }
 }

@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:viweather1/theme/app_colors.dart';
 import 'package:viweather1/models/weather_model.dart';
-import 'package:timezone/timezone.dart' as tz;
-import 'package:timezone/data/latest.dart' as tz;
 import 'package:viweather1/widgets/pressure_chart.dart';
 
 class PressureDetailScreen extends StatelessWidget {
@@ -10,7 +8,6 @@ class PressureDetailScreen extends StatelessWidget {
   final bool isDay;
   final List<HourlyForecast>? hourlyData;
   final String timezone;
-
 
   const PressureDetailScreen({
     super.key,
@@ -68,9 +65,9 @@ class PressureDetailScreen extends StatelessWidget {
     final description = _getPressureDescription(pressureLevel);
     final effects = _getPressureEffects(pressureLevel);
 
-
     return Scaffold(
-      backgroundColor: isDay ? AppColors.clearDayStart : AppColors.clearNightEnd,
+      backgroundColor:
+          isDay ? AppColors.clearDayStart : AppColors.clearNightEnd,
       appBar: AppBar(
         title: const Text('Pressure',
             style: TextStyle(
@@ -90,11 +87,10 @@ class PressureDetailScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             _buildMainCard(pressureLevel),
-
             const SizedBox(height: 16),
             if (hourlyData != null && hourlyData!.isNotEmpty)
               PressureChart(
-                pressures: hourlyData!.map((h) => h.pressure?.toDouble() ?? 0.0).toList(),
+                hourlyData: hourlyData!,
                 timezone: timezone,
                 isDay: isDay,
               ),
@@ -108,11 +104,12 @@ class PressureDetailScreen extends StatelessWidget {
     );
   }
 
-
   Widget _buildMainCard(String level) {
     return Container(
       decoration: BoxDecoration(
-        color: isDay ? Colors.white.withOpacity(0.1) : Colors.black.withOpacity(0.2),
+        color: isDay
+            ? Colors.white.withOpacity(0.1)
+            : Colors.black.withOpacity(0.2),
         borderRadius: BorderRadius.circular(16),
       ),
       padding: const EdgeInsets.all(24),
@@ -152,7 +149,9 @@ class PressureDetailScreen extends StatelessWidget {
   Widget _buildInfoCard(String title, String content, IconData icon) {
     return Container(
       decoration: BoxDecoration(
-        color: isDay ? Colors.white.withOpacity(0.1) : Colors.black.withOpacity(0.2),
+        color: isDay
+            ? Colors.white.withOpacity(0.1)
+            : Colors.black.withOpacity(0.2),
         borderRadius: BorderRadius.circular(16),
       ),
       padding: const EdgeInsets.all(24),
